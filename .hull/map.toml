@@ -1,0 +1,13 @@
+[components.harbor]
+role = "tool-hub"
+paths = ["README.md", "hull", "helm", ".gitmodules", ".github/**", ".hull/**"]
+production = []
+tests = []
+commands = ["node .hull/hull.mjs check", "node .hull/hull.mjs init"]
+config = [".github/dependabot.yml#updates", ".gitmodules#submodule.hull", ".gitmodules#submodule.helm"]
+deps = []
+public = []
+uses = ["command:node .hull/hull.mjs check"]
+nonhandwritten = [".hull/hull.mjs"]
+page = "README.md"
+budget = 85

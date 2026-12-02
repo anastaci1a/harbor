@@ -1,0 +1,8 @@
+[submodule "hull"]
+	path = hull
+	url = https://github.com/anastaci1a/hull.git
+	branch = main
+[submodule "helm"]
+	path = helm
+	url = https://github.com/anastaci1a/helm.git
+	branch = main

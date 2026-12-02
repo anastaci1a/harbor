@@ -1,0 +1,47 @@
+name: hull-pr
+
+on: [pull_request, push]
+permissions: { contents: read }
+jobs:
+  gate:
+    name: ${{ github.event_name == 'pull_request' && 'gate' || 'push gate' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { fetch-depth: 0, persist-credentials: false, ref: "${{ github.sha }}" }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: '22', package-manager-cache: false }
+      - name: Install Hull dependency
+        run: npm install --prefix "$RUNNER_TEMP/hull" --no-save --package-lock=false --ignore-scripts marked@15.0.12
+      - name: Require a passing Hull receipt for the event commit
+        shell: bash
+        env:
+          HULL_REVIEW_KEY: ${{ vars.HULL_REVIEW_KEY }}
+          HULL_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HULL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          HULL_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HULL_SHA: ${{ github.sha }}
+          # SHA-256 of Hull's scorer at 721e16ce56f59603587b53e30e86c69ce4502cf4.
+          HULL_CHECKER: b0d5e67e7c14023a09cde0a63799731ddaa177b0aa6dab68074b7e96e45fcd6b
+        run: |
+          [[ $(git rev-parse HEAD) == "$HULL_SHA" ]]
+          base="$HULL_BASE"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ $(git rev-parse HEAD^1) == "$base" && $(git rev-parse HEAD^2) == "$HULL_PR_HEAD" ]]
+          elif [[ "$base" == 0000000000000000000000000000000000000000 ]]; then
+            base=$(git merge-base HEAD "refs/remotes/origin/$HULL_DEFAULT_BRANCH")
+          fi
+          base_tree=$(git rev-parse --verify "$base^{tree}")
+          head_tree=$(git rev-parse --verify HEAD^{tree})
+          [[ $(sha256sum .hull/hull.mjs | cut -d' ' -f1) == "$HULL_CHECKER" ]]
+          receipt=$(mktemp "$RUNNER_TEMP/hull-$HULL_SHA.XXXXXX")
+          NODE_PATH="$RUNNER_TEMP/hull/node_modules" node .hull/hull.mjs check --base "$base" | tee "$receipt"
+          jq -es --arg base "$base_tree" --arg tree "$head_tree" --arg sha "$HULL_SHA" --arg checker "$HULL_CHECKER" '
+            length == 1 and (.[0] |
+              .verdict == "pass" and .checker == $checker and .base.tree == $base and
+              .candidate.tree == $tree and (.candidate.map | type == "string") and
+              (.candidate.findings | type == "object") and (.paths | type == "array") and
+              (.deltas | type == "object") and (.diagnostics | type == "array") and
+              (.candidate.totals | [.structure, .docs, .duplicateOwners, .reachIns, .components] | all(type == "number")) and
+              (if has("budget") then .budget.candidate == $sha else true end))
+          ' "$receipt"
